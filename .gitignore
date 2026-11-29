@@ -1,0 +1,10 @@
+*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/.nojekyll
+!/index.html
+!/reader.js
+!/files/
+!/files/*/
+!/files/*/*.bin
