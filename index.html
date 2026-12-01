@@ -57,10 +57,20 @@
     form.hidden = true;
     notice.textContent = 'Opening the map…';
     try {
-      await navigator.serviceWorker.register('./reader.js');
-      await navigator.serviceWorker.ready;
-      if (!navigator.serviceWorker.controller) {
-        await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, {once: true}));
+      const workers = navigator.serviceWorker;
+      const reader = new URL('./reader.js?v=2', location.href).href;
+      await workers.register(reader, {updateViaCache: 'none'});
+      await workers.ready;
+      if (workers.controller?.scriptURL !== reader) {
+        await new Promise(resolve => {
+          function whenReady() {
+            if (workers.controller?.scriptURL !== reader) return;
+            workers.removeEventListener('controllerchange', whenReady);
+            resolve();
+          }
+          workers.addEventListener('controllerchange', whenReady);
+          whenReady();
+        });
       }
       const frame = document.createElement('iframe');
       frame.title = 'Florida Field Guide map';

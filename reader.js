@@ -24,7 +24,8 @@ async function openFile(token, name) {
       digest(raw), digest(fileName), crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt'])
     ]);
     const url = new URL('files/' + edition.slice(0, 24) + '/' + id + '.bin', scope);
-    const file = await fetch(url, {credentials:'omit', referrerPolicy:'no-referrer'});
+    const cache = name === 'index.html' || name === 'site-assets.json' ? 'no-cache' : 'default';
+    const file = await fetch(url, {cache, credentials:'omit', referrerPolicy:'no-referrer'});
     if (!file.ok) return unavailable(file.status === 404 ? 404 : 503);
     const bytes = new Uint8Array(await file.arrayBuffer());
     const plain = await crypto.subtle.decrypt({name:'AES-GCM', iv:bytes.subarray(0,12), additionalData:fileName}, key, bytes.subarray(12));
