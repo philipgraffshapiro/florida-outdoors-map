@@ -5,6 +5,9 @@
 !/.nojekyll
 !/index.html
 !/reader.js
+!/password.json
+!/tools/
+!/tools/set-password.mjs
 !/files/
 !/files/*/
 !/files/*/*.bin

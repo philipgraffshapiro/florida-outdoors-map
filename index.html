@@ -8,22 +8,60 @@
 <title>Florida Field Guide</title>
 <style>
   html, body { height: 100%; margin: 0; background: #112521; color: #f4f5ee; font: 17px/1.5 system-ui, sans-serif; }
-  main { display: grid; height: 100%; place-content: center; padding: 0 1.25rem; text-align: center; }
+  main { display: grid; min-height: 100%; place-content: center; padding: 0 1.25rem; }
+  h1 { font-size: 1.6rem; margin: 0 0 1.25rem; }
+  form { display: grid; gap: .6rem; width: min(19rem, 85vw); }
+  [hidden] { display: none; }
+  input, button { box-sizing: border-box; border-radius: .4rem; padding: .65rem .8rem; font: inherit; }
+  input { min-width: 0; border: 1px solid #96ada4; }
+  button { margin-top: .35rem; border: 0; background: #c9e0cd; color: #112521; font-weight: 650; cursor: pointer; }
+  #notice { max-width: 19rem; margin-bottom: 0; }
   iframe { display: block; width: 100%; height: 100%; border: 0; }
 </style>
 </head>
 <body>
-<main id="notice" role="status">Open the complete link to view the guide.</main>
+<main id="welcome">
+  <h1>Florida Field Guide</h1>
+  <form id="login" method="post">
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button type="submit">Open guide</button>
+  </form>
+  <p id="notice" role="status"></p>
+</main>
 <script type="module">
   const notice = document.getElementById('notice');
+  const welcome = document.getElementById('welcome');
+  const form = document.getElementById('login');
+  const password = document.getElementById('password');
+  const submit = form.querySelector('button');
   addEventListener('hashchange', () => location.reload());
   const parameters = new URLSearchParams(location.hash.slice(1));
-  const access = parameters.get('open');
-  if (/^[A-Za-z0-9_-]{43}$/.test(access || '')) {
+  const fromBase64 = value => Uint8Array.from(atob(value), character => character.charCodeAt(0));
+
+  async function unlockKey(passphrase) {
+    const response = await fetch('./password.json', {cache: 'no-store', credentials: 'omit'});
+    if (!response.ok) throw new Error('Password settings unavailable');
+    const settings = await response.json();
+    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({
+      name: 'PBKDF2', salt: fromBase64(settings.salt), iterations: settings.iterations, hash: 'SHA-256'
+    }, material, {name: 'AES-GCM', length: 256}, false, ['decrypt']);
+    const raw = await crypto.subtle.decrypt({
+      name: 'AES-GCM', iv: fromBase64(settings.iv)
+    }, key, fromBase64(settings.wrappedKey));
+    return btoa(String.fromCharCode(...new Uint8Array(raw))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  }
+
+  async function openGuide(access) {
+    form.hidden = true;
     notice.textContent = 'Opening the map…';
     try {
       await navigator.serviceWorker.register('./reader.js');
       await navigator.serviceWorker.ready;
+      if (!navigator.serviceWorker.controller) {
+        await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, {once: true}));
+      }
       const frame = document.createElement('iframe');
       frame.title = 'Florida Field Guide map';
       frame.allow = 'geolocation; fullscreen; clipboard-write';
@@ -31,11 +69,33 @@
       frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-modals');
       parameters.delete('open');
       frame.src = './r/' + access + '/index.html' + (parameters.size ? '#' + parameters : '');
-      notice.replaceWith(frame);
+      welcome.replaceWith(frame);
     } catch {
+      form.hidden = false;
       notice.textContent = 'The guide could not open. Reopen this link in Safari, Chrome, Edge, or Firefox.';
     }
   }
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled = true;
+    notice.textContent = 'Checking password…';
+    try {
+      const access = await unlockKey(password.value);
+      password.value = '';
+      await openGuide(access);
+    } catch (error) {
+      notice.textContent = error.name === 'OperationError'
+        ? 'That password didn’t match. Try again.'
+        : 'The password check could not load. Please try again.';
+      password.select();
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  const access = parameters.get('open');
+  if (/^[A-Za-z0-9_-]{43}$/.test(access || '')) await openGuide(access);
 </script>
 </body>
 </html>
